@@ -1,7 +1,12 @@
+type Point = { x: number; z: number };
+type VehicleOptions = { type?: 'civilian' | 'police'; color?: string; speed?: number; parked?: boolean; axis?: 'x' | 'z'; direction?: number };
+type Vehicle = Point & { yaw: number; speed: number; parked: boolean; color: string; type: NonNullable<VehicleOptions['type']>; axis: NonNullable<VehicleOptions['axis']>; direction: number; group: THREE.Group; isPlayer: boolean };
+type Surface = THREE.MeshStandardMaterial | THREE.MeshBasicMaterial;
+type ShapeOptions = { material?: THREE.MaterialOptions | Surface; cast?: boolean; receive?: boolean; height?: number };
 import * as THREE from 'three';
 
-const canvas = document.querySelector('#game');
-const stage = document.querySelector('#stage');
+const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
+const stage = document.querySelector<HTMLElement>('#stage')!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
 renderer.shadowMap.enabled = true;
@@ -20,18 +25,18 @@ const ROAD = 6.8;
 const roadX = [-48, -24, 0, 24, 48];
 const roadZ = [-36, -12, 12, 36, 60];
 const world = { minX: -66, maxX: 66, minZ: -54, maxZ: 70 };
-const keys = new Set();
-const tappedKeys = new Set();
+const keys = new Set<string>();
+const tappedKeys = new Set<string>();
 const controlKeys = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ']);
-const obstacles = [];
-const traffic = [];
-const police = [];
+const obstacles: (Point & { w: number; d: number })[] = [];
+const traffic: Vehicle[] = [];
+const police: Vehicle[] = [];
 const buildingColors = ['#edc993', '#dfaa9a', '#9bb8b1', '#c5b8ce', '#e1d0a7', '#a7c2cb', '#d8b2b3'];
 const carColors = ['#e8b849', '#df6577', '#62aaa5', '#6488b5', '#e9dfc2', '#a9729c', '#d7784b', '#649276'];
-const materialCache = new Map();
+const materialCache = new Map<string, THREE.MeshStandardMaterial>();
 
 const state = {
-  cash: 250, health: 100, heat: 0, paused: false, driving: null,
+  cash: 250, health: 100, heat: 0, paused: false, driving: null as Vehicle | null,
   camYaw: 0, camOrbit: 0, camPitch: 0.48, camDistance: 8.6,
   cameraReturnDelay: 0, cameraTravelReverse: false,
   cameraManualLook: false, walkingInputActive: false, collisionWait: 0, hitWait: 0,
@@ -39,14 +44,14 @@ const state = {
   job: { phase: 'pickup', from: { x: -24, z: -29, name: 'Ocean Drive' }, to: { x: 24, z: 17, name: 'Little Havana' }, reward: 350 }
 };
 
-function material(color, extra = {}) {
+function material(color: string | number | THREE.Color | Surface, extra: THREE.MaterialOptions = {}) {
   const key = `${color}:${JSON.stringify(extra)}`;
   if (!materialCache.has(key)) materialCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.78, ...extra }));
-  return materialCache.get(key);
+  return materialCache.get(key)!;
 }
 
-function box(parent, width, height, depth, color, x, y, z, options = {}) {
-  const surface = options.material?.isMaterial ? options.material : material(color, options.material || {});
+function box(parent: THREE.Object3D, width: number, height: number, depth: number, color: string | number | THREE.Color | Surface, x: number, y: number, z: number, options: ShapeOptions = {}) {
+  const surface = (options.material as Surface | undefined)?.isMaterial ? options.material as Surface : material(color, (options.material || {}) as THREE.MaterialOptions);
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), surface);
   mesh.position.set(x, y, z);
   mesh.castShadow = options.cast ?? true;
@@ -55,8 +60,8 @@ function box(parent, width, height, depth, color, x, y, z, options = {}) {
   return mesh;
 }
 
-function cylinder(parent, top, bottom, height, color, x, y, z, segments = 9, options = {}) {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, height, segments), material(color, options.material || {}));
+function cylinder(parent: THREE.Object3D, top: number, bottom: number, height: number, color: string, x: number, y: number, z: number, segments: number = 9, options: ShapeOptions = {}) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, height, segments), material(color, (options.material || {}) as THREE.MaterialOptions));
   mesh.position.set(x, y, z);
   mesh.castShadow = options.cast ?? true;
   mesh.receiveShadow = options.receive ?? true;
@@ -64,11 +69,11 @@ function cylinder(parent, top, bottom, height, color, x, y, z, segments = 9, opt
   return mesh;
 }
 
-function flat(parent, width, depth, color, x, y, z, options = {}) {
+function flat(parent: THREE.Object3D, width: number, depth: number, color: string | number | THREE.Color | Surface, x: number, y: number, z: number, options: ShapeOptions = {}) {
   return box(parent, width, options.height || 0.08, depth, color, x, y, z, options);
 }
 
-function rng(seed) {
+function rng(seed: number) {
   let a = seed >>> 0;
   return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; };
 }
@@ -98,7 +103,7 @@ ground.position.set(0, -0.12, 5);
 ground.receiveShadow = true;
 scene.add(ground);
 
-function addPalm(x, z, scale = 1, parent = scene) {
+function addPalm(x: number, z: number, scale: number = 1, parent: THREE.Object3D = scene) {
   const group = new THREE.Group();
   group.position.set(x, 0, z);
   group.scale.setScalar(scale);
@@ -119,7 +124,7 @@ function addPalm(x, z, scale = 1, parent = scene) {
   return group;
 }
 
-function addPark(left, right, top, bottom, seed) {
+function addPark(left: number, right: number, top: number, bottom: number, seed: number) {
   const width = right - left, depth = bottom - top, cx = (left + right) / 2, cz = (top + bottom) / 2;
   flat(scene, width, depth, '#638d69', cx, 0.01, cz);
   flat(scene, width * 0.78, 1.5, '#c6b486', cx, 0.07, cz);
@@ -134,9 +139,9 @@ function addPark(left, right, top, bottom, seed) {
   for (const x of [-0.62, 0.62]) cylinder(bench, 0.06, 0.07, 0.7, '#364545', x, 0.35, 0, 7);
 }
 
-function makeSignTexture(title, subtitle, color = '#ff5b8c') {
+function makeSignTexture(title: string, subtitle: string, color: string = '#ff5b8c') {
   const sign = document.createElement('canvas'); sign.width = 512; sign.height = 128;
-  const g = sign.getContext('2d');
+  const g = sign.getContext('2d')!;
   g.fillStyle = '#17262d'; g.fillRect(0, 0, sign.width, sign.height);
   g.strokeStyle = color; g.lineWidth = 9; g.strokeRect(6, 6, sign.width - 12, sign.height - 12);
   g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -147,7 +152,7 @@ function makeSignTexture(title, subtitle, color = '#ff5b8c') {
   return texture;
 }
 
-function addBuilding(x, z, width, depth, height, color, style, seed) {
+function addBuilding(x: number, z: number, width: number, depth: number, height: number, color: string, style: number, seed: number) {
   const group = new THREE.Group();
   group.position.set(x, 0, z);
   scene.add(group);
@@ -206,7 +211,7 @@ function addBuilding(x, z, width, depth, height, color, style, seed) {
   return group;
 }
 
-function addPool(x, z, width = 6.5, depth = 4.1) {
+function addPool(x: number, z: number, width: number = 6.5, depth: number = 4.1) {
   flat(scene, width + 1.2, depth + 1.2, '#d8c29a', x, 0.03, z);
   flat(scene, width, depth, '#42b8b3', x, 0.08, z);
   const water = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.5, depth - 0.5), new THREE.MeshStandardMaterial({ color: '#74d4c8', roughness: 0.18, metalness: 0.12, transparent: true, opacity: 0.86 }));
@@ -214,7 +219,7 @@ function addPool(x, z, width = 6.5, depth = 4.1) {
   flat(scene, width * 0.6, 0.09, '#deefe0', x, 0.19, z + 0.2, { height: 0.025, cast: false, receive: false });
 }
 
-function makeStreetLamp(x, z, rotation = 0) {
+function makeStreetLamp(x: number, z: number, rotation: number = 0) {
   const group = new THREE.Group(); group.position.set(x, 0, z); group.rotation.y = rotation; scene.add(group);
   cylinder(group, 0.09, 0.14, 4.5, '#38464b', 0, 2.25, 0, 8);
   cylinder(group, 0.055, 0.075, 1.35, '#38464b', 0.39, 4.36, 0, 8).rotation.z = Math.PI / 2;
@@ -223,7 +228,7 @@ function makeStreetLamp(x, z, rotation = 0) {
   lamp.position.set(1.0, 4.16, 0); group.add(lamp);
 }
 
-function addUmbrella(x, z, color) {
+function addUmbrella(x: number, z: number, color: number | string) {
   cylinder(scene, 0.025, 0.035, 1.8, '#a38b68', x, 0.9, z, 6, { cast: false });
   const cap = new THREE.Mesh(new THREE.ConeGeometry(1.1, 0.58, 10), material(color));
   cap.position.set(x, 1.95, z);
@@ -334,7 +339,7 @@ function makePerson() {
   return root;
 }
 
-function makeCar(color = '#e8b849', type = 'civilian') {
+function makeCar(color: string = '#e8b849', type: string = 'civilian') {
   const root = new THREE.Group();
   const paint = material(type === 'police' ? '#ebe7d6' : color, { roughness: 0.43, metalness: 0.22 });
   const glass = material('#466875', { roughness: 0.24, metalness: 0.25 });
@@ -370,7 +375,8 @@ function makeCar(color = '#e8b849', type = 'civilian') {
     box(root, 0.94, 0.16, 0.3, '#2e3f48', 0, 1.72, 0.0);
     const red = box(root, 0.34, 0.13, 0.22, '#ec4262', -0.26, 1.84, 0, { cast: false, material: { emissive: '#e83258', emissiveIntensity: 0.8 } });
     const blue = box(root, 0.34, 0.13, 0.22, '#3b94e9', 0.26, 1.84, 0, { cast: false, material: { emissive: '#387fe5', emissiveIntensity: 0.8 } });
-    root.userData.sirens = [red, blue];
+    // The two option records above create standard materials, not supplied material instances.
+    root.userData.sirens = [red, blue] as THREE.Mesh<THREE.MeshStandardMaterial>[];
   }
   root.traverse(object => { if (object.isMesh) object.receiveShadow = true; });
   scene.add(root);
@@ -381,10 +387,10 @@ const avatar = makePerson();
 const player = { x: -48, z: -32.3, yaw: 0, speed: 0, health: 100, group: avatar, isPlayer: true };
 avatar.position.set(player.x, 0, player.z);
 
-function addVehicle(x, z, yaw, options = {}) {
+function addVehicle(x: number, z: number, yaw: number, options: VehicleOptions = {}) {
   const type = options.type || 'civilian';
   const color = options.color || carColors[Math.floor(Math.random() * carColors.length)];
-  const car = {
+  const car: Vehicle = {
     x, z, yaw, speed: options.speed || 0, parked: options.parked ?? true,
     color,
     type, axis: options.axis || 'z', direction: options.direction || 1,
@@ -432,7 +438,7 @@ function makeMarker() {
 }
 const missionMarker = makeMarker();
 
-function collides(x, z, radius = 0.7) {
+function collides(x: number, z: number, radius: number = 0.7) {
   if (x < -55.2 || x < world.minX + 1 || x > world.maxX - 1 || z < world.minZ + 1 || z > world.maxZ - 1) return true;
   return obstacles.some(o => {
     const nx = THREE.MathUtils.clamp(x, o.x, o.x + o.w);
@@ -442,10 +448,10 @@ function collides(x, z, radius = 0.7) {
 }
 
 function focusObject() { return state.driving || player; }
-function horizontalDistance(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
+function horizontalDistance(a: Point, b: Point) { return Math.hypot(a.x - b.x, a.z - b.z); }
 
-function showToast(message) {
-  const toast = document.querySelector('#toast'); toast.textContent = message; toast.classList.add('show');
+function showToast(message: string) {
+  const toast = document.querySelector<HTMLElement>('#toast')!; toast.textContent = message; toast.classList.add('show');
   clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => toast.classList.remove('show'), 2300);
 }
@@ -504,7 +510,7 @@ function spawnPolice() {
   addVehicle(x, z, yaw, { type: 'police', parked: false, speed: 8, axis: roadVertical ? 'z' : 'x', direction: 1 });
 }
 
-function updateWalking(dt) {
+function updateWalking(dt: number) {
   const forwardInput = (isControlDown('w') || isControlDown('arrowup') ? 1 : 0) - (isControlDown('s') || isControlDown('arrowdown') ? 1 : 0);
   const sideInput = (isControlDown('a') || isControlDown('arrowleft') ? 1 : 0) - (isControlDown('d') || isControlDown('arrowright') ? 1 : 0);
   const cameraYaw = state.camYaw;
@@ -530,7 +536,7 @@ function updateWalking(dt) {
   player.group.position.set(player.x, 0, player.z);
   player.group.rotation.y = player.yaw;
   const stride = length ? Math.sin(state.elapsed * 10.5) * 0.48 : 0;
-  const limbs = player.group.userData.limbs;
+  const limbs = player.group.userData.limbs!; // makePerson always populates the avatar rig.
   const headYaw = Math.atan2(Math.sin(cameraYaw - player.yaw), Math.cos(cameraYaw - player.yaw));
   limbs.head.rotation.set(state.camPitch - 0.48, headYaw, 0);
   limbs.leftArm.rotation.x = stride;
@@ -539,8 +545,8 @@ function updateWalking(dt) {
   limbs.legs[1].rotation.x = stride;
 }
 
-function updateDriving(dt) {
-  const car = state.driving;
+function updateDriving(dt: number) {
+  const car = state.driving!; // Frame dispatch calls this only while driving.
   const throttle = (isControlDown('w') || isControlDown('arrowup') ? 1 : 0) - (isControlDown('s') || isControlDown('arrowdown') ? 1 : 0);
   const steer = (isControlDown('a') || isControlDown('arrowleft') ? 1 : 0) - (isControlDown('d') || isControlDown('arrowright') ? 1 : 0);
   const handbrake = isControlDown(' ');
@@ -568,7 +574,7 @@ function updateDriving(dt) {
   car.group.rotation.y = car.yaw;
 }
 
-function updateTraffic(dt) {
+function updateTraffic(dt: number) {
   for (const car of traffic) {
     if (car.parked || car === state.driving) continue;
     if (car.axis === 'z') {
@@ -584,7 +590,7 @@ function updateTraffic(dt) {
   }
 }
 
-function updatePolice(dt) {
+function updatePolice(dt: number) {
   while (police.length < Math.ceil(state.heat) && state.heat >= 0.3) spawnPolice();
   for (let i = police.length - 1; i >= 0; i--) {
     const cop = police[i];
@@ -631,7 +637,7 @@ function updateMission() {
   }
 }
 
-function updateWorld(dt) {
+function updateWorld(dt: number) {
   state.elapsed += dt;
   if (state.paused) { tappedKeys.clear(); return; }
   if (state.driving) updateDriving(dt); else updateWalking(dt);
@@ -662,7 +668,7 @@ function updateMarker() {
   missionMarker.group.visible = !state.paused;
 }
 
-function updateCamera(dt) {
+function updateCamera(dt: number) {
   const focus = focusObject();
   if (state.driving) {
     state.cameraReturnDelay = Math.max(0, state.cameraReturnDelay - dt);
@@ -690,12 +696,12 @@ function updateCamera(dt) {
 }
 
 function drawMinimap() {
-  const mini = document.querySelector('#minimap');
-  const c = mini.getContext('2d');
+  const mini = document.querySelector<HTMLCanvasElement>('#minimap')!;
+  const c = mini.getContext('2d')!;
   const w = mini.width, h = mini.height;
   c.clearRect(0, 0, w, h); c.fillStyle = '#31564f'; c.fillRect(0, 0, w, h);
-  const sx = (x) => (x - world.minX) / (world.maxX - world.minX) * w;
-  const sz = (z) => (z - world.minZ) / (world.maxZ - world.minZ) * h;
+  const sx = (x: number) => (x - world.minX) / (world.maxX - world.minX) * w;
+  const sz = (z: number) => (z - world.minZ) / (world.maxZ - world.minZ) * h;
   c.fillStyle = '#258b91'; c.fillRect(0, 0, sx(-56), h);
   c.fillStyle = '#cfbc92'; c.fillRect(sx(-56), 0, sx(-54.8) - sx(-56), h);
   c.fillStyle = '#747b75';
@@ -710,28 +716,28 @@ function drawMinimap() {
 }
 
 function updateHud() {
-  document.querySelector('#cash').textContent = state.cash.toLocaleString('en-US');
+  document.querySelector<HTMLElement>('#cash')!.textContent = state.cash.toLocaleString('en-US');
   const count = Math.ceil(state.heat);
-  const stars = document.querySelector('#stars');
+  const stars = document.querySelector<HTMLElement>('#stars')!;
   stars.innerHTML = Array.from({ length: 5 }, (_, i) => `<span class="${i < count ? 'lit' : ''}">${i < count ? '★' : '☆'}</span>`).join(' ');
   stars.setAttribute('aria-label', `${count} wanted stars`);
-  document.querySelector('#health-fill').style.width = `${state.health}%`;
-  document.querySelector('#health-value').textContent = Math.round(state.health);
+  document.querySelector<HTMLElement>('#health-fill')!.style.width = `${state.health}%`;
+  document.querySelector<HTMLElement>('#health-value')!.textContent = Math.round(state.health) as unknown as string;
   const target = state.job.phase === 'pickup' ? state.job.from : state.job.to;
-  document.querySelector('#mission-phase').textContent = state.job.phase === 'pickup' ? 'SIDE HUSTLE 01' : 'SIDE HUSTLE 01 / DELIVERY';
-  document.querySelector('#mission-title').textContent = state.job.phase === 'pickup' ? 'A little delivery' : 'Take it to the club';
-  document.querySelector('#mission-copy').textContent = state.job.phase === 'pickup' ? 'Collect the envelope at Ocean Drive. Drop it off before the sun goes down.' : 'The package is yours. Get it to the club in Little Havana and keep a low profile.';
-  document.querySelector('#mission-distance').textContent = `${Math.round(horizontalDistance(focusObject(), target))} M TO ${state.job.phase === 'pickup' ? 'PICKUP' : 'DROP'}`;
-  document.querySelector('#mission-reward').textContent = `+$${state.job.reward}`;
-  document.querySelector('#mission-card .mission-live').textContent = state.job.phase === 'pickup' ? 'AVAILABLE' : 'IN PROGRESS';
+  document.querySelector<HTMLElement>('#mission-phase')!.textContent = state.job.phase === 'pickup' ? 'SIDE HUSTLE 01' : 'SIDE HUSTLE 01 / DELIVERY';
+  document.querySelector<HTMLElement>('#mission-title')!.textContent = state.job.phase === 'pickup' ? 'A little delivery' : 'Take it to the club';
+  document.querySelector<HTMLElement>('#mission-copy')!.textContent = state.job.phase === 'pickup' ? 'Collect the envelope at Ocean Drive. Drop it off before the sun goes down.' : 'The package is yours. Get it to the club in Little Havana and keep a low profile.';
+  document.querySelector<HTMLElement>('#mission-distance')!.textContent = `${Math.round(horizontalDistance(focusObject(), target))} M TO ${state.job.phase === 'pickup' ? 'PICKUP' : 'DROP'}`;
+  document.querySelector<HTMLElement>('#mission-reward')!.textContent = `+$${state.job.reward}`;
+  document.querySelector<HTMLElement>('#mission-card .mission-live')!.textContent = state.job.phase === 'pickup' ? 'AVAILABLE' : 'IN PROGRESS';
   const focus = focusObject();
-  document.querySelector('#district').textContent = focus.x < -34 ? 'OCEAN DRIVE' : focus.x < 15 ? 'ARTS DISTRICT' : focus.z > 8 ? 'LITTLE HAVANA' : 'VICE POINT';
+  document.querySelector<HTMLElement>('#district')!.textContent = focus.x < -34 ? 'OCEAN DRIVE' : focus.x < 15 ? 'ARTS DISTRICT' : focus.z > 8 ? 'LITTLE HAVANA' : 'VICE POINT';
   const speed = state.driving ? Math.round(Math.abs(state.driving.speed) * 4.1) : 0;
-  document.querySelector('#speed').textContent = String(speed).padStart(2, '0');
-  document.querySelector('#needle').style.transform = `rotate(${-130 + Math.min(speed / 96, 1) * 260}deg)`;
-  document.querySelector('#vehicle-mode').textContent = state.driving ? 'COUPE' : 'ON FOOT';
-  document.querySelector('#gear').textContent = state.driving ? (state.driving.speed < -0.5 ? 'REV' : speed > 0 ? 'DRIVE' : 'IDLE') : 'WALK';
-  document.querySelector('#move-hint').textContent = state.driving ? 'DRIVE' : 'MOVE';
+  document.querySelector<HTMLElement>('#speed')!.textContent = String(speed).padStart(2, '0');
+  document.querySelector<HTMLElement>('#needle')!.style.transform = `rotate(${-130 + Math.min(speed / 96, 1) * 260}deg)`;
+  document.querySelector<HTMLElement>('#vehicle-mode')!.textContent = state.driving ? 'COUPE' : 'ON FOOT';
+  document.querySelector<HTMLElement>('#gear')!.textContent = state.driving ? (state.driving.speed < -0.5 ? 'REV' : speed > 0 ? 'DRIVE' : 'IDLE') : 'WALK';
+  document.querySelector<HTMLElement>('#move-hint')!.textContent = state.driving ? 'DRIVE' : 'MOVE';
   drawMinimap();
 }
 
@@ -744,7 +750,7 @@ function resize() {
 new ResizeObserver(resize).observe(stage);
 window.addEventListener('resize', resize);
 
-let pointer = null;
+let pointer: { id: number; x: number; y: number } | null = null;
 canvas.addEventListener('pointerdown', (event) => {
   canvas.focus({ preventScroll: true });
   pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -769,16 +775,16 @@ canvas.addEventListener('wheel', (event) => {
   event.preventDefault(); state.camDistance = THREE.MathUtils.clamp(state.camDistance + event.deltaY * 0.007, 5.4, 15.5);
 }, { passive: false });
 
-function isControlDown(key) { return keys.has(key) || tappedKeys.has(key); }
+function isControlDown(key: string) { return keys.has(key) || tappedKeys.has(key); }
 
-function eventKey(event) { return event.key.toLowerCase(); }
+function eventKey(event: KeyboardEvent) { return event.key.toLowerCase(); }
 
 document.addEventListener('keydown', (event) => {
   const key = eventKey(event);
   if (controlKeys.has(key)) event.preventDefault();
   if (key === 'p' && !keys.has(key)) {
     state.paused = !state.paused;
-    document.querySelector('#pause-overlay').hidden = !state.paused;
+    document.querySelector<HTMLElement>('#pause-overlay')!.hidden = !state.paused;
   }
   if (key === 'e' && !keys.has(key) && !state.paused) enterExitVehicle();
   if (!keys.has(key) && controlKeys.has(key)) tappedKeys.add(key);
@@ -788,7 +794,7 @@ document.addEventListener('keyup', event => keys.delete(eventKey(event)));
 function clearKeyboardInput() { keys.clear(); tappedKeys.clear(); }
 window.addEventListener('blur', clearKeyboardInput);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearKeyboardInput(); });
-document.querySelector('#restart').addEventListener('click', () => window.location.reload());
+document.querySelector<HTMLElement>('#restart')!.addEventListener('click', () => window.location.reload());
 
 function animate() {
   timer.update();
@@ -798,7 +804,7 @@ function animate() {
   updateCamera(dt);
   for (let i = 0; i < scene.children.length; i++) {
     const object = scene.children[i];
-    if (object.name === 'ocean-ripple') object.position.x = object.userData.baseX + Math.sin(state.elapsed * 0.6 + object.userData.phase) * 0.42;
+    if (object.name === 'ocean-ripple') object.position.x = object.userData.baseX! + Math.sin(state.elapsed * 0.6 + object.userData.phase!) * 0.42;
   }
   updateHud();
   renderer.render(scene, camera);
