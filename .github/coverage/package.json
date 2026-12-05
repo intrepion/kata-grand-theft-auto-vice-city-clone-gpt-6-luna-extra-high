@@ -1,0 +1,13 @@
+{
+  "name": "neon-run-coverage",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "coverage": "node coverage.cjs"
+  },
+  "dependencies": {
+    "istanbul-lib-coverage": "3.2.2",
+    "istanbul-lib-instrument": "6.0.3",
+    "playwright": "1.64.1"
+  }
+}
