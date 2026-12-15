@@ -14,4 +14,5 @@ headless Chromium, and reports authored line and branch coverage as JSON.
 The fixture positions the player and vehicle for deterministic setup; the
 game handles the mission, driving, collision, recovery and input behavior.
 It blocks requests outside loopback. It does not overwrite the shipped
-bundle, change CI requirements, or upload coverage.
+bundle. Pull requests run the same report in a non-blocking step; no
+coverage requirement or upload is added.
