@@ -21,3 +21,10 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: node scripts/verify-arcade.mjs
+      - name: Report authored coverage (non-blocking)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: |
+          npm ci --prefix .github/coverage --ignore-scripts --no-audit --no-fund
+          .github/coverage/node_modules/.bin/playwright install --with-deps --only-shell chromium
+          npm run --prefix .github/coverage coverage
